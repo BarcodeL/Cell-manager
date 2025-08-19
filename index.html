@@ -1,0 +1,1985 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>세포주 관리 대장 (Supabase Ver.)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --vial-occupied-bg: #60a5fa;
+            --vial-empty-bg: #f9fafb;
+            --vial-reserved-in-bg: #a7f3d0;
+            --vial-reserved-out-bg: #fecaca;
+            --vial-selected-border: #0ea5e9;
+            --vial-group-shadow: #fbbf24;
+            --vial-multi-selected-bg: #f59e0b;
+        }
+        @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+        body { font-family: 'Pretendard', sans-serif; }
+        .main-content { display: none; }
+        .page { display: none; }
+        .page.active { display: block; }
+        .modal-background {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.5);
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+        }
+        .modal-content {
+            background-color: white;
+            padding: 2rem;
+            border-radius: 0.5rem;
+            width: 90%;
+            max-width: 800px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        .vial-grid { display: grid; gap: 3px; }
+        .vial {
+            width: 100%;
+            aspect-ratio: 3 / 1;
+            border: 1px solid #e5e7eb;
+            border-radius: 3px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 0.6rem;
+            font-weight: 500;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .vial .vial-pos-number { position: absolute; color: #9ca3af; }
+        .vial.empty { background-color: var(--vial-empty-bg); }
+        .vial.empty:hover { background-color: #e0f2fe; }
+        .vial.occupied { background-color: var(--vial-occupied-bg); }
+        .vial.occupied .vial-pos-number { color: rgba(255,255,255,0.6); }
+        .vial.occupied.selected-group { box-shadow: 0 0 0 3px var(--vial-group-shadow); z-index: 10; }
+        .vial.reserved-in { background-color: var(--vial-reserved-in-bg); }
+        .vial.reserved-out { background-color: var(--vial-reserved-out-bg); }
+        .vial.selected { border: 2px solid var(--vial-selected-border); transform: scale(1.1); z-index: 5; }
+        .vial.multi-selected { background-color: var(--vial-multi-selected-bg); border-color: #d97706; }
+        .vial.multi-selected .vial-pos-number { color: white; }
+        .box-visual { display: grid; gap: 12px; }
+        .rack-visual { display: flex; flex-direction: column-reverse; gap: 5px; border: 1px solid #ccc; padding: 8px; border-radius: 4px; align-items: center; transition: all 0.2s; }
+        .rack-visual.selected { border-color: var(--vial-selected-border); box-shadow: 0 0 8px rgba(14, 165, 233, 0.5); }
+        .rack-label { font-size: 0.8rem; font-weight: 600; margin-bottom: 5px; }
+        .box-slot { background-color: #e5e7eb; height: 20px; width: 100%; border-radius: 3px; cursor: pointer; transition: background-color 0.2s; display: flex; align-items: center; justify-content: center; font-size: 0.6rem; color: #4b5563; }
+        .box-slot.occupied { background-color: #3b82f6; color: white; }
+        .box-slot:hover { background-color: #93c5fd; }
+        .box-slot.selected { outline: 2px solid var(--vial-selected-border); outline-offset: 2px; }
+        .qa-set { border-bottom: 1px solid #e5e7eb; padding-bottom: 1rem; margin-bottom: 1rem; }
+        .qa-set:last-child { border-bottom: none; margin-bottom: 0; }
+        .custom-scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #888; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #555; }
+        #vial-info-display p { word-break: break-all; }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-radius: 50%;
+            border-top: 4px solid #3498db;
+            width: 40px;
+            height: 40px;
+            animation: spin 2s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .admin-only { display: none; }
+    </style>
+</head>
+<body class="bg-gray-100">
+
+    <div id="login-section" class="flex items-center justify-center min-h-screen">
+        <div class="w-full max-w-md p-8 space-y-6 bg-white rounded-lg shadow-md">
+            <h1 class="text-2xl font-bold text-center text-gray-800">세포주 관리 대장</h1>
+            <div class="space-y-4">
+                <div>
+                    <label for="username" class="text-sm font-medium text-gray-700">이메일</label>
+                    <input type="email" id="username" class="w-full px-3 py-2 mt-1 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500" placeholder="이메일 주소를 입력하세요">
+                </div>
+                <div>
+                    <label for="password" class="text-sm font-medium text-gray-700">비밀번호</label>
+                    <input type="password" id="password" class="w-full px-3 py-2 mt-1 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500" placeholder="비밀번호를 입력하세요">
+                </div>
+            </div>
+            <button id="login-btn" class="w-full px-4 py-2 font-semibold text-white bg-blue-500 rounded-md hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+                로그인
+            </button>
+            <div class="flex items-center justify-between text-sm">
+                <a href="#" id="register-link" class="font-medium text-blue-600 hover:text-blue-500">사용자 등록</a>
+                <a href="#" id="forgot-password-link" class="font-medium text-blue-600 hover:text-blue-500">비밀번호 찾기</a>
+            </div>
+            <p id="login-error" class="text-sm text-center text-red-500"></p>
+        </div>
+    </div>
+
+    <div id="main-content" class="main-content">
+        <div class="flex h-screen">
+            <aside class="w-20 lg:w-60 text-white bg-gray-800 transition-all duration-300">
+                <div class="p-4">
+                    <h1 class="text-xl font-bold hidden lg:block">세포주 관리</h1>
+                    <h1 class="text-2xl font-bold lg:hidden text-center text-white"><i class="fas fa-tasks"></i></h1>
+                </div>
+                <nav class="mt-4">
+                    <a href="#status" class="nav-link flex items-center justify-center lg:justify-start px-4 py-3 text-gray-300 hover:bg-gray-700 hover:text-white"><i class="w-6 fas fa-chart-pie lg:mr-3"></i><span class="hidden lg:inline">현황 및 관리</span></a>
+                    <a href="#reservations" class="nav-link flex items-center justify-center lg:justify-start px-4 py-3 text-gray-300 hover:bg-gray-700 hover:text-white"><i class="w-6 fas fa-calendar-check lg:mr-3"></i><span class="hidden lg:inline">예약 목록</span></a>
+                    <a href="#search" class="nav-link flex items-center justify-center lg:justify-start px-4 py-3 text-gray-300 hover:bg-gray-700 hover:text-white"><i class="w-6 fas fa-search lg:mr-3"></i><span class="hidden lg:inline">검색</span></a>
+                    <a href="#history" class="nav-link flex items-center justify-center lg:justify-start px-4 py-3 text-gray-300 hover:bg-gray-700 hover:text-white"><i class="w-6 fas fa-history lg:mr-3"></i><span class="hidden lg:inline">이전 기록 확인</span></a>
+                    <a href="#help" class="nav-link flex items-center justify-center lg:justify-start px-4 py-3 text-gray-300 hover:bg-gray-700 hover:text-white"><i class="w-6 fas fa-question-circle lg:mr-3"></i><span class="hidden lg:inline">도움말</span></a>
+                    <a href="#info" class="nav-link flex items-center justify-center lg:justify-start px-4 py-3 text-gray-300 hover:bg-gray-700 hover:text-white"><i class="w-6 fas fa-info-circle lg:mr-3"></i><span class="hidden lg:inline">정보</span></a>
+                    <a href="#user-admin" class="nav-link admin-only flex items-center justify-center lg:justify-start px-4 py-3 text-gray-300 hover:bg-gray-700 hover:text-white"><i class="w-6 fas fa-users-cog lg:mr-3"></i><span class="hidden lg:inline">사용자 관리</span></a>
+                </nav>
+                <div class="absolute bottom-0 w-20 lg:w-60 p-4 transition-all duration-300">
+                    <div id="user-info" class="text-sm text-gray-400 truncate"></div>
+                    <button id="logout-btn" class="w-full px-4 py-2 mt-2 text-sm font-semibold text-white bg-red-500 rounded-md hover:bg-red-600">
+                        <i class="fas fa-sign-out-alt lg:hidden"></i>
+                        <span class="hidden lg:inline">로그아웃</span>
+                    </button>
+                </div>
+            </aside>
+
+            <main class="flex-1 p-4 sm:p-6 overflow-y-auto bg-gray-100">
+                 <div id="status-page" class="page active">
+                    <h2 class="text-2xl font-bold text-gray-800">현황 및 관리</h2>
+                     <div class="flex items-center my-4 space-x-2">
+                        <button id="export-status-csv" class="px-4 py-2 text-sm font-semibold text-white bg-blue-500 rounded-md hover:bg-blue-600">현황 내보내기 (CSV)</button>
+                        <button id="import-status-csv" class="admin-only px-4 py-2 text-sm font-semibold text-white bg-green-500 rounded-md hover:bg-green-600">현황 가져오기 (CSV)</button>
+                        <input type="file" id="import-status-input" class="hidden" accept=".csv">
+                    </div>
+                    <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                        <div class="lg:col-span-1">
+                            <div class="p-4 bg-white rounded-lg shadow">
+                                <div class="flex items-center justify-between">
+                                    <h3 class="text-lg font-semibold">보관 장비 목록</h3>
+                                    <button id="add-tank-btn" class="admin-only px-3 py-1 text-sm text-white bg-blue-500 rounded-md hover:bg-blue-600">+</button>
+                                </div>
+                                <ul id="tank-list" class="mt-4 space-y-2"></ul>
+                            </div>
+                        </div>
+                        <div id="tank-details-section" class="hidden lg:col-span-2">
+                            <div class="p-4 bg-white rounded-lg shadow">
+                                <h3 id="tank-details-title" class="text-lg font-semibold">장비 상세 정보</h3>
+                                <div id="tank-info" class="mt-4 space-y-2 text-sm"></div>
+                                <div id="tank-visual" class="mt-4"></div>
+                            </div>
+                        </div>
+                    </div>
+                     <div class="grid grid-cols-1 gap-6 mt-6 lg:grid-cols-3">
+                        <div id="box-details-section" class="hidden lg:col-span-2">
+                            <div class="p-4 bg-white rounded-lg shadow">
+                                <div class="flex items-center justify-between">
+                                    <h3 id="box-details-title" class="text-lg font-semibold">Box 상세 정보</h3>
+                                    <button id="change-box-spec-btn" class="admin-only px-3 py-1 text-sm text-white bg-indigo-500 rounded-md hover:bg-indigo-600">규격 변경</button>
+                                </div>
+                                <div id="vial-grid-legend" class="flex flex-wrap gap-x-4 gap-y-1 my-3 text-xs"></div>
+                                <div id="vial-grid-container" class="mt-4"></div>
+                            </div>
+                        </div>
+                        <div id="vial-details-section" class="hidden lg:col-span-1">
+                            <div class="p-4 bg-white rounded-lg shadow">
+                                <h3 id="vial-details-title" class="text-lg font-semibold">Vial 상세 정보</h3>
+                                <div id="vial-info-display" class="mt-4 text-sm max-h-96 overflow-y-auto custom-scrollbar"></div>
+                                <div id="vial-actions" class="mt-4 space-y-2"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="reservations-page" class="page">
+                    <h2 class="text-2xl font-bold text-gray-800">입/출고 예약 목록</h2>
+                    <div class="p-4 mt-4 bg-white rounded-lg shadow">
+                         <div class="flex items-center mb-4 space-x-4">
+                            <button id="execute-selected-reservations-btn" class="px-4 py-2 text-sm font-semibold text-white bg-green-500 rounded-md hover:bg-green-600 disabled:bg-gray-400" disabled>선택 항목 실행</button>
+                            <button id="cancel-selected-reservations-btn" class="px-4 py-2 text-sm font-semibold text-white bg-red-500 rounded-md hover:bg-red-600 disabled:bg-gray-400" disabled>선택 항목 취소</button>
+                        </div>
+                        <div class="overflow-x-auto custom-scrollbar">
+                            <table class="min-w-full divide-y divide-gray-200">
+                                <thead class="bg-gray-50">
+                                    <tr>
+                                        <th class="w-12 px-6 py-3 text-left"><input type="checkbox" id="select-all-reservations"></th>
+                                        <th class="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">종류</th>
+                                        <th class="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">세포주</th>
+                                        <th class="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">위치</th>
+                                        <th class="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">기안번호</th>
+                                        <th class="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">예약일</th>
+                                        <th class="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">관리</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="reservations-table-body" class="bg-white divide-y divide-gray-200"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="search-page" class="page">
+                    <h2 class="text-2xl font-bold text-gray-800">세포주 검색</h2>
+                    <div class="p-4 mt-4 bg-white rounded-lg shadow">
+                        <div class="relative">
+                            <input type="text" id="search-input" class="w-full p-2 border border-gray-300 rounded-md" placeholder="세포주 명을 입력하세요...">
+                            <ul id="autocomplete-list" class="absolute z-10 w-full mt-1 bg-white border border-gray-300 rounded-md shadow-lg"></ul>
+                        </div>
+                        <div id="search-results-summary" class="mt-4"></div>
+                        <div id="search-results-container" class="mt-4 overflow-x-auto custom-scrollbar"></div>
+                    </div>
+                </div>
+
+                <div id="history-page" class="page">
+                    <h2 class="text-2xl font-bold text-gray-800">이전 기록 확인</h2>
+                    <div class="p-4 mt-4 bg-white rounded-lg shadow flex flex-col" style="height: calc(100vh - 8rem);">
+                        <div class="flex items-center mb-4 space-x-2">
+                            <button id="export-history-csv" class="px-4 py-2 text-sm font-semibold text-white bg-blue-500 rounded-md hover:bg-blue-600">CSV로 내보내기</button>
+                            <button id="import-history-add-csv" class="admin-only px-4 py-2 text-sm font-semibold text-white bg-orange-500 rounded-md hover:bg-orange-600">CSV로 추가하기</button>
+                            <input type="file" id="import-history-add-input" class="hidden" accept=".csv">
+                            <button id="import-history-overwrite-csv" class="admin-only px-4 py-2 text-sm font-semibold text-white bg-purple-500 rounded-md hover:bg-purple-600">CSV로 가져오기 (덮어쓰기)</button>
+                            <input type="file" id="import-history-overwrite-input" class="hidden" accept=".csv">
+                        </div>
+                        <div class="overflow-auto custom-scrollbar flex-grow">
+                            <table class="divide-y divide-gray-200 table-fixed min-w-[2500px]">
+                                <thead class="bg-gray-50 sticky top-0 z-10">
+                                    <tr>
+                                        <th rowspan="2" class="px-2 py-3 text-xs font-medium tracking-wider text-center text-gray-500 uppercase align-middle w-12">No.</th>
+                                        <th colspan="9" class="px-2 py-3 text-xs font-medium tracking-wider text-center text-gray-500 uppercase">작업 정보</th>
+                                        <th colspan="9" class="px-2 py-3 text-xs font-medium tracking-wider text-center text-gray-500 uppercase">Vial 정보</th>
+                                    </tr>
+                                    <tr>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-28">작업일</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-20">작업</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-28">입/출고작업자</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-28">공정작업자</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-28">Tank위치</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-20">Box위치</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-20">Vial위치</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-40">기안번호</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-[40rem]">기타(작업내역)</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-40">세포주</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-24">Vial번호</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-28">동결일</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-28">입고일</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-28">농도</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-28">동결작업자</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-24">동결횟수</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-28">Origin</th>
+                                        <th class="px-2 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase w-[40rem]">기타(공정내역)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="history-table-body" class="bg-white divide-y divide-gray-200"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="help-page" class="page">
+                    <h2 class="text-2xl font-bold text-gray-800">도움말</h2>
+                    <div class="p-4 mt-4 bg-white rounded-lg shadow">
+                        <div id="help-content-display" class="prose max-w-none"></div>
+                        <div id="help-content-edit" class="hidden">
+                            <textarea id="help-textarea" class="w-full h-96 p-2 border rounded"></textarea>
+                            <div class="mt-2 text-right">
+                                <button id="cancel-help-edit-btn" class="px-4 py-2 bg-gray-300 rounded">취소</button>
+                                <button id="save-help-edit-btn" class="px-4 py-2 text-white bg-blue-500 rounded ml-2">저장</button>
+                            </div>
+                        </div>
+                        <div class="mt-4 admin-only">
+                            <button id="edit-help-btn" class="px-4 py-2 text-sm font-semibold text-white bg-indigo-500 rounded-md hover:bg-indigo-600">도움말 수정</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="info-page" class="page">
+                    <h2 class="text-2xl font-bold text-gray-800">정보</h2>
+                    <div class="p-4 mt-4 bg-white rounded-lg shadow">
+                        <div id="info-content-display"></div>
+                    </div>
+                </div>
+
+                <div id="user-admin-page" class="page admin-only">
+                    <h2 class="text-2xl font-bold text-gray-800">사용자 관리</h2>
+                    <div class="p-4 mt-4 bg-white rounded-lg shadow">
+                        <div class="overflow-x-auto custom-scrollbar">
+                            <table class="min-w-full divide-y divide-gray-200">
+                                <thead class="bg-gray-50">
+                                    <tr>
+                                        <th class="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">사용자 이메일</th>
+                                        <th class="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">역할</th>
+                                        <th class="px-6 py-3 text-xs font-medium tracking-wider text-left text-gray-500 uppercase">권한 변경</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="user-list-table-body" class="bg-white divide-y divide-gray-200"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <div id="modal-container" class="modal-background">
+        <div id="modal-content" class="modal-content custom-scrollbar"></div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        const SUPABASE_URL = 'https://qdbwedlmkpydflyaimqs.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFkYndlZGxta3B5ZGZseWFpbXFzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTU1ODI4MzAsImV4cCI6MjA3MTE1ODgzMH0.fJvJ2xEWEFBUUSkLXzMPsZ2F4eUbgRfPrJ-kqKmiUGM';
+
+        const { createClient } = supabase;
+        const _supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    </script>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- 전역 변수 및 상수 ---
+        const APP_VERSION = '00.03.01_Supabase';
+        const UPDATE_DATE = '2025-08-19';
+
+        // --- DOM 요소 ---
+        const loginSection = document.getElementById('login-section');
+        const mainContent = document.getElementById('main-content');
+        const loginBtn = document.getElementById('login-btn');
+        const logoutBtn = document.getElementById('logout-btn');
+        const usernameInput = document.getElementById('username');
+        const passwordInput = document.getElementById('password');
+        const loginError = document.getElementById('login-error');
+        const registerLink = document.getElementById('register-link');
+        const forgotPasswordLink = document.getElementById('forgot-password-link');
+        const userInfoDisplay = document.getElementById('user-info');
+        const navLinks = document.querySelectorAll('.nav-link');
+        const pages = document.querySelectorAll('.page');
+        const modalContainer = document.getElementById('modal-container');
+        const modalContent = document.getElementById('modal-content');
+
+        // --- 상태 관리 (State) ---
+        let state = {
+            loggedInUser: null,
+            allUsers: [], 
+            tanks: [], // Structure: [{id, name, ..., boxes: [{id, box_size_x, ..., vials: [vialObj]}]}]
+            history: [],
+            reservations: [],
+            helpContent: '',
+            infoContent: '',
+            currentSelection: { tankId: null, boxId: null, vialPosition: null },
+            multiSelectedVials: [],
+            lastSelectedVialPosition: null,
+        };
+        
+        // Supabase Realtime 구독 채널
+        let realtimeChannels = [];
+
+        // --- 핵심 로직: 인증 상태 감지 ---
+        _supabase.auth.onAuthStateChange(async (event, session) => {
+            if (event === 'SIGNED_IN' && session) {
+                try {
+                    const user = session.user;
+                    const { data: profile, error: profileError } = await _supabase
+                        .from('profiles')
+                        .select('role')
+                        .eq('id', user.id)
+                        .single();
+
+                    // 프로필을 가져오는 데 오류가 발생하면 로그인을 중단하고 명확한 오류를 표시합니다.
+                    if (profileError) {
+                        // PGRST116은 프로필을 찾지 못했다는 의미입니다.
+                        if (profileError.code === 'PGRST116') {
+                            console.error('로그인 중단: 사용자의 프로필을 찾을 수 없습니다. 프로필 생성 트리거가 실패했을 수 있습니다.');
+                            showCustomAlert('로그인 실패: 사용자 프로필을 찾을 수 없습니다. 관리자에게 문의하세요.', 'error');
+                            await _supabase.auth.signOut(); // 오류 상태에 빠지지 않도록 로그아웃 처리
+                            return; // 함수 실행 중단
+                        }
+                        // 그 외 다른 오류(예: 데이터 중복)는 아래 catch 블록으로 전달합니다.
+                        throw profileError;
+                    }
+
+                    state.loggedInUser = {
+                        email: user.email,
+                        id: user.id,
+                        role: profile ? profile.role : 'user'
+                    };
+
+                    showMainContent();
+                    await loadAllDataFromSupabase();
+                    initializeRealtimeSubscriptions();
+
+                } catch (error) {
+                    console.error('로그인 과정에서 심각한 오류 발생:', error);
+                    showCustomAlert(`로그인 중 오류가 발생했습니다: ${error.message}`, 'error');
+                    // UI가 로딩 상태에 갇히는 것을 방지하기 위해 강제 로그아웃하여 로그인 화면으로 되돌립니다.
+                    await _supabase.auth.signOut();
+                }
+            } else if (event === 'SIGNED_OUT') {
+                state.loggedInUser = null;
+                showLoginSection();
+                // 실패한 로그인으로 인해 로그아웃될 경우를 대비해 로그인 버튼 상태를 초기화합니다.
+                const loginBtn = document.getElementById('login-btn');
+                loginBtn.disabled = false;
+                loginBtn.textContent = '로그인';
+                unsubscribeAllRealtime();
+            }
+        });
+
+        // --- 데이터 로딩 ---
+        async function loadAllDataFromSupabase() {
+            // Fetch all data and reconstruct the state
+            const [tanksData, boxesData, vialsData, historyData, reservationsData, configData, usersData] = await Promise.all([
+                _supabase.from('tanks').select('*').order('name'),
+                _supabase.from('boxes').select('*'),
+                _supabase.from('vials').select('*'),
+                _supabase.from('history').select('*').order('timestamp', { ascending: false }),
+                _supabase.from('reservations').select('*').order('reservation_date'),
+                _supabase.from('config').select('*').eq('id', 'help_content').single(),
+                state.loggedInUser?.role === 'admin' ? _supabase.from('profiles').select('*') : Promise.resolve({ data: [] })
+            ]);
+
+            // Data Reconstruction
+            const vialsByBox = (vialsData.data || []).reduce((acc, vial) => {
+                if (!acc[vial.box_id]) acc[vial.box_id] = [];
+                acc[vial.box_id].push(vial);
+                return acc;
+            }, {});
+
+            const boxesByTank = (boxesData.data || []).reduce((acc, box) => {
+                box.vials = vialsByBox[box.id] || [];
+                if (!acc[box.tank_id]) acc[box.tank_id] = [];
+                acc[box.tank_id].push(box);
+                return acc;
+            }, {});
+
+            state.tanks = (tanksData.data || []).map(tank => {
+                tank.boxes = boxesByTank[tank.id] || [];
+                return tank;
+            });
+            
+            state.history = historyData.data || [];
+            state.reservations = reservationsData.data || [];
+            state.allUsers = usersData.data || [];
+            
+            if (configData.data) {
+                state.helpContent = configData.data.content || getInitialHelpContent();
+            } else {
+                state.helpContent = getInitialHelpContent();
+                await _supabase.from('config').insert({ id: 'help_content', content: state.helpContent });
+            }
+
+            // After loading, render the current page's content
+            const activePageId = document.querySelector('.page.active')?.id.replace('-page', '');
+            if (activePageId) {
+                navigateTo(activePageId, true); // force re-render
+            }
+        }
+        
+        function initializeRealtimeSubscriptions() {
+            unsubscribeAllRealtime(); // Clear existing subscriptions before creating new ones
+
+            const handleDbChange = (payload) => {
+                console.log('Database change detected:', payload);
+                // Simple approach: refetch all data on any change
+                // More complex: selectively update state based on payload
+                loadAllDataFromSupabase(); 
+            };
+            
+            const tables = ['tanks', 'boxes', 'vials', 'history', 'reservations', 'config'];
+            if(state.loggedInUser?.role === 'admin') tables.push('profiles');
+
+            tables.forEach(table => {
+                const channel = _supabase.channel(`public:${table}`)
+                    .on('postgres_changes', { event: '*', schema: 'public', table: table }, handleDbChange)
+                    .subscribe();
+                realtimeChannels.push(channel);
+            });
+            console.log(`Initialized ${realtimeChannels.length} realtime subscriptions.`);
+        }
+
+
+        function unsubscribeAllRealtime() {
+            if (realtimeChannels.length > 0) {
+                console.log(`Unsubscribing from ${realtimeChannels.length} channels.`);
+                realtimeChannels.forEach(channel => _supabase.removeChannel(channel));
+                realtimeChannels = [];
+            }
+        }
+        
+        // --- 로그인 및 인증 ---
+        async function handleLogin() {
+            const email = usernameInput.value.trim();
+            const password = passwordInput.value;
+            loginError.textContent = '';
+
+            // 로딩 상태 시작
+            loginBtn.disabled = true;
+            loginBtn.textContent = '로그인 중...';
+
+            const { error } = await _supabase.auth.signInWithPassword({ email, password });
+
+            if (error) {
+                loginError.textContent = '이메일 또는 비밀번호가 올바르지 않습니다.';
+                console.error('Login error:', error.message);
+                
+                // 오류 발생 시 버튼 복구
+                loginBtn.disabled = false;
+                loginBtn.textContent = '로그인';
+            }
+            // 성공 시에는 아무것도 하지 않습니다.
+            // onAuthStateChange 리스너가 감지하여 자동으로 메인 화면으로 전환합니다.
+        }
+
+        async function handleLogout() {
+            if (confirm('로그아웃 하시겠습니까?')) {
+                const { error } = await _supabase.auth.signOut();
+                if (error) {
+                    console.error('Logout error:', error);
+                    showCustomAlert("로그아웃 실패: " + error.message, 'error');
+                }
+            }
+        }
+
+        // --- 이벤트 리스너 연결 ---
+        loginBtn.addEventListener('click', handleLogin);
+        passwordInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') handleLogin(); });
+        logoutBtn.addEventListener('click', handleLogout);
+
+        registerLink.addEventListener('click', async (e) => {
+            e.preventDefault();
+            const email = prompt("사용할 이메일 주소를 입력하세요:");
+            if (!email) return;
+            const password = prompt("사용할 비밀번호를 입력하세요 (6자리 이상):");
+            if (!password) return;
+
+            const { data, error } = await _supabase.auth.signUp({ email, password });
+
+            if (error) {
+                if (error.message.includes('User already registered')) {
+                    showCustomAlert('이미 사용 중인 이메일입니다.', 'error');
+                } else {
+                    showCustomAlert("등록 실패: " + error.message, 'error');
+                }
+            } else if (data.user) {
+                 showCustomAlert("사용자 등록이 완료되었습니다. 이메일 받은 편지함에서 인증 링크를 클릭한 후 로그인해주세요.", 'success');
+            }
+        });
+
+        forgotPasswordLink.addEventListener('click', async (e) => {
+            e.preventDefault();
+            const email = prompt("비밀번호를 재설정할 이메일 주소를 입력하세요:");
+            if (email) {
+                const { error } = await _supabase.auth.resetPasswordForEmail(email, {
+                    redirectTo: window.location.href.split('#')[0] // Redirect back to the app after reset
+                });
+                if (error) {
+                    showCustomAlert("이메일 전송에 실패했습니다: " + error.message, 'error');
+                } else {
+                    showCustomAlert("비밀번호 재설정 이메일을 보냈습니다. 메일함을 확인해주세요.", 'success');
+                }
+            }
+        });
+        
+        navLinks.forEach(link => {
+            link.addEventListener('click', (e) => {
+                e.preventDefault();
+                navigateTo(e.currentTarget.getAttribute('href').substring(1));
+            });
+        });
+
+        document.getElementById('add-tank-btn').addEventListener('click', showAddTankModal);
+        document.getElementById('export-status-csv').addEventListener('click', handleStatusCsvExport);
+        document.getElementById('import-status-csv').addEventListener('click', () => document.getElementById('import-status-input').click());
+        document.getElementById('import-status-input').addEventListener('change', handleStatusCsvImport);
+        document.getElementById('export-history-csv').addEventListener('click', handleHistoryCsvExport);
+        document.getElementById('import-history-add-csv').addEventListener('click', () => document.getElementById('import-history-add-input').click());
+        document.getElementById('import-history-add-input').addEventListener('change', (e) => handleHistoryCsvImport(e, 'add'));
+        document.getElementById('import-history-overwrite-csv').addEventListener('click', () => document.getElementById('import-history-overwrite-input').click());
+        document.getElementById('import-history-overwrite-input').addEventListener('change', (e) => handleHistoryCsvImport(e, 'overwrite'));
+        document.getElementById('edit-help-btn').addEventListener('click', showHelpEditMode);
+        document.getElementById('cancel-help-edit-btn').addEventListener('click', hideHelpEditMode);
+        document.getElementById('save-help-edit-btn').addEventListener('click', saveHelpContent);
+        document.getElementById('search-input').addEventListener('input', handleSearch);
+        
+        document.getElementById('reservations-page').addEventListener('change', (e) => {
+            if (e.target.matches('.reservation-checkbox') || e.target.matches('#select-all-reservations')) {
+                if (e.target.id === 'select-all-reservations') {
+                    document.querySelectorAll('.reservation-checkbox').forEach(cb => cb.checked = e.target.checked);
+                }
+                updateExecuteSelectedButtonState();
+            }
+        });
+
+        document.getElementById('execute-selected-reservations-btn').addEventListener('click', () => {
+            const selectedIds = Array.from(document.querySelectorAll('.reservation-checkbox:checked')).map(cb => cb.dataset.id);
+            if (selectedIds.length > 0 && confirm(`${selectedIds.length}개의 예약을 실행하시겠습니까?`)) {
+                selectedIds.forEach(id => executeReservation(id));
+            }
+        });
+        
+        document.getElementById('cancel-selected-reservations-btn').addEventListener('click', () => {
+            const selectedIds = Array.from(document.querySelectorAll('.reservation-checkbox:checked')).map(cb => cb.dataset.id);
+            if (selectedIds.length > 0 && confirm(`${selectedIds.length}개의 예약을 취소하시겠습니까?`)) {
+                selectedIds.forEach(id => cancelReservation(id));
+            }
+        });
+
+        // --- UI 제어 함수 ---
+        function showLoginSection() {
+            loginSection.style.display = 'flex';
+            mainContent.style.display = 'none';
+        }
+
+        function showMainContent() {
+            loginSection.style.display = 'none';
+            mainContent.style.display = 'block';
+            if (state.loggedInUser) {
+                userInfoDisplay.textContent = `사용자: ${state.loggedInUser.email} (${state.loggedInUser.role})`;
+            }
+            updateAdminUI(state.loggedInUser && state.loggedInUser.role === 'admin');
+            navigateTo('status');
+        }
+
+        function updateAdminUI(isAdmin) {
+            document.querySelectorAll('.admin-only').forEach(el => {
+                if (el.classList.contains('page')) return;
+                el.style.display = isAdmin ? (el.tagName === 'A' ? 'flex' : 'inline-block') : 'none';
+            });
+        }
+
+        function showCustomAlert(message, type = 'info') {
+            const colors = { info: 'bg-blue-500', error: 'bg-red-500', success: 'bg-green-500' };
+            showModal(`
+                <h3 class="text-lg font-bold mb-4">${type === 'error' ? '오류' : type === 'success' ? '성공' : '알림'}</h3>
+                <p>${message}</p>
+                <div class="flex justify-end mt-4">
+                    <button type="button" class="cancel-modal-btn px-4 py-2 text-white ${colors[type]} rounded">확인</button>
+                </div>
+            `);
+        }
+
+        function navigateTo(pageId, forceRender = false) {
+             if (!forceRender && document.getElementById(`${pageId}-page`)?.classList.contains('active')) {
+                return; // Don't re-render if already on the page, unless forced
+            }
+            pages.forEach(page => page.classList.remove('active'));
+            const targetPage = document.getElementById(`${pageId}-page`);
+            if (targetPage) targetPage.classList.add('active');
+
+            switch (pageId) {
+                case 'status':
+                    renderTankList();
+                    if (!state.currentSelection.tankId) {
+                        document.getElementById('tank-details-section').classList.add('hidden');
+                        document.getElementById('box-details-section').classList.add('hidden');
+                        document.getElementById('vial-details-section').classList.add('hidden');
+                    } else {
+                        renderTankDetails(state.currentSelection.tankId);
+                        if (state.currentSelection.boxId) {
+                             renderBoxDetails(state.currentSelection.tankId, state.currentSelection.boxId);
+                        }
+                    }
+                    break;
+                case 'reservations': renderReservationsTable(); break;
+                case 'history': renderHistoryTable(); break;
+                case 'search': 
+                    document.getElementById('search-input').value = '';
+                    document.getElementById('search-results-container').innerHTML = '';
+                    renderSearchSummary(); 
+                    break;
+                case 'help': renderHelpContent(); break;
+                case 'info': renderAppInfo(); break;
+                case 'user-admin': renderUserAdminPage(); break;
+            }
+        }
+
+        function showModal(content) {
+            modalContent.innerHTML = content;
+            modalContainer.style.display = 'flex';
+            modalContainer.addEventListener('click', handleModalClick, { once: true });
+            modalContent.querySelectorAll('button.cancel-modal-btn').forEach(btn => {
+                btn.addEventListener('click', closeModal, { once: true });
+            });
+        }
+
+        function closeModal() {
+            modalContainer.style.display = 'none';
+            modalContent.innerHTML = '';
+        }
+
+        function handleModalClick(e) {
+            if (e.target === modalContainer) {
+                closeModal();
+            }
+        }
+        
+        // --- 데이터 변경 로직 (Supabase 연동) ---
+        
+        async function showAddTankModal() {
+            const modalHTML = `
+                <h3 class="text-xl font-bold mb-4">새 보관 장비 추가</h3>
+                <form id="add-tank-form" class="space-y-3">
+                    <input type="text" name="name" placeholder="장비 번호/이름" class="w-full p-2 border rounded" required>
+                    <input type="text" name="location" placeholder="현재 위치" class="w-full p-2 border rounded" required>
+                    <input type="number" name="rack_count" placeholder="Rack 개수" class="w-full p-2 border rounded" required>
+                    <input type="number" name="rack_levels" placeholder="Rack 당 층수" class="w-full p-2 border rounded" required>
+                    <div class="flex justify-end space-x-2 mt-4">
+                        <button type="button" class="cancel-modal-btn px-4 py-2 bg-gray-300 rounded">취소</button>
+                        <button type="submit" class="px-4 py-2 text-white bg-blue-500 rounded">추가</button>
+                    </div>
+                </form>
+            `;
+            showModal(modalHTML);
+            document.getElementById('add-tank-form').onsubmit = async (e) => {
+                e.preventDefault();
+                const form = e.target;
+                const newTankData = {
+                    name: form.elements.name.value,
+                    location: form.elements.location.value,
+                    rack_count: parseInt(form.elements.rack_count.value),
+                    rack_levels: parseInt(form.elements.rack_levels.value),
+                };
+                
+                try {
+                    const { data: tank, error: tankError } = await _supabase.from('tanks').insert(newTankData).select().single();
+                    if (tankError) throw tankError;
+
+                    const totalBoxes = newTankData.rack_count * newTankData.rack_levels;
+                    const newBoxes = [];
+                    for (let i = 0; i < totalBoxes; i++) {
+                        newBoxes.push({ tank_id: tank.id, box_size_x: 10, box_size_y: 10, box_index: i });
+                    }
+
+                    const { error: boxError } = await _supabase.from('boxes').insert(newBoxes);
+                    if (boxError) throw boxError;
+
+                    closeModal();
+                } catch (error) {
+                    console.error("탱크 추가 실패:", error);
+                    showCustomAlert(`탱크 추가에 실패했습니다: ${error.message}`, "error");
+                }
+            };
+        }
+        
+        // --- 여기에 나머지 모든 함수들을 붙여넣습니다 ---
+        function getInitialHelpContent() {
+            return `
+                <div class="qa-set">
+                    <h4>Q. 현황에서 Rack/Box/Vial은 어떻게 보나요?</h4>
+                    <p>A. 왼쪽 '보관 장비 목록'에서 원하는 장비를 클릭하면 오른쪽에 해당 장비의 상세 정보와 Rack 시각화 자료가 나타납니다. Rack 시각화 자료에서 원하는 Box를 클릭하면 Box 내부의 Vial 배치도를 볼 수 있습니다.</p>
+                </div>
+                <div class="qa-set">
+                    <h4>Q. 입고/출고는 어떻게 하나요?</h4>
+                    <p>A. 현황 페이지에서 원하는 Box의 비어있는 공간을 클릭하면 '입고/입고예약'을 할 수 있는 창이 뜹니다. 이미 보관된 Vial을 클릭하면 '출고/출고예약/이동'을 할 수 있습니다.</p>
+                </div>
+            `;
+        }
+
+        function getInitialInfoContent() {
+             return `
+                <h3 class="text-2xl font-bold">세포주 관리</h3>
+                <p><strong>버전:</strong> ${APP_VERSION}</p>
+                <p><strong>업데이트 날짜:</strong> ${UPDATE_DATE}</p>
+                <hr>
+                <p><strong>제작자:</strong> 임성수</p>
+                <p><strong>문의:</strong> ssim@cellincells.com</p>
+            `;
+        }
+        
+        function renderHelpContent() {
+            document.getElementById('help-content-display').innerHTML = state.helpContent;
+        }
+
+        function renderAppInfo() {
+            document.getElementById('info-content-display').innerHTML = getInitialInfoContent();
+        }
+
+        function showHelpEditMode() {
+            document.getElementById('help-content-display').classList.add('hidden');
+            document.getElementById('edit-help-btn').classList.add('hidden');
+            document.getElementById('help-content-edit').classList.remove('hidden');
+            document.getElementById('help-textarea').value = state.helpContent;
+        }
+
+        function hideHelpEditMode() {
+            document.getElementById('help-content-display').classList.remove('hidden');
+            document.getElementById('edit-help-btn').classList.remove('hidden');
+            document.getElementById('help-content-edit').add('hidden');
+        }
+
+        async function saveHelpContent() {
+            const newContent = document.getElementById('help-textarea').value;
+            try {
+                const { error } = await _supabase.from('config').update({ content: newContent }).eq('id', 'help_content');
+                if (error) throw error;
+                hideHelpEditMode();
+            } catch (error) {
+                showCustomAlert('도움말 저장에 실패했습니다.', 'error');
+            }
+        }
+        
+        function renderTankList() {
+            const tankList = document.getElementById('tank-list');
+            tankList.innerHTML = '';
+            if (state.tanks.length === 0) {
+                tankList.innerHTML = '<li class="text-gray-500">등록된 장비가 없습니다.</li>';
+                return;
+            }
+            state.tanks.forEach(tank => {
+                const totalVials = tank.boxes.reduce((acc, box) => acc + (box.vials ? box.vials.length : 0), 0);
+                const totalCapacity = tank.boxes.reduce((acc, box) => acc + (box.box_size_x * box.box_size_y), 0);
+                const usage = totalCapacity > 0 ? (totalVials / totalCapacity * 100).toFixed(1) : 0;
+
+                const li = document.createElement('li');
+                li.className = `p-2 border rounded-md cursor-pointer hover:bg-gray-100 ${tank.id === state.currentSelection.tankId ? 'bg-blue-100' : ''}`;
+                li.innerHTML = `
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <div class="font-semibold">${tank.name}</div>
+                            <div class="text-sm text-gray-600">${tank.location}</div>
+                        </div>
+                        <div class="admin-only space-x-2 text-gray-400">
+                            <i class="fas fa-edit hover:text-blue-500" data-tank-id="${tank.id}" data-action="edit"></i>
+                            <i class="fas fa-trash-alt hover:text-red-500" data-tank-id="${tank.id}" data-action="delete"></i>
+                        </div>
+                    </div>
+                    <div class="w-full bg-gray-200 rounded-full h-2.5 mt-2">
+                        <div class="bg-blue-600 h-2.5 rounded-full" style="width: ${usage}%"></div>
+                    </div>
+                `;
+                li.addEventListener('click', (e) => {
+                     if (e.target.dataset.action === 'edit') showEditTankModal(e.target.dataset.tankId);
+                     else if (e.target.dataset.action === 'delete') handleDeleteTank(e.target.dataset.tankId);
+                     else renderTankDetails(tank.id);
+                });
+                tankList.appendChild(li);
+            });
+            updateAdminUI(state.loggedInUser && state.loggedInUser.role === 'admin');
+        }
+
+        function renderTankDetails(tankId) {
+            const tank = state.tanks.find(t => t.id === tankId);
+            if (!tank) return;
+
+            state.currentSelection = { tankId: tankId, boxId: null, vialPosition: null };
+            renderTankList(); // Re-render to show selection
+
+            document.getElementById('tank-details-section').classList.remove('hidden');
+            document.getElementById('box-details-section').classList.add('hidden');
+            document.getElementById('vial-details-section').classList.add('hidden');
+
+            document.getElementById('tank-details-title').textContent = `${tank.name} 상세 정보`;
+            const totalVials = tank.boxes.reduce((acc, box) => acc + (box.vials ? box.vials.length : 0), 0);
+            const totalCapacity = tank.boxes.reduce((acc, box) => acc + (box.box_size_x * box.box_size_y), 0);
+            document.getElementById('tank-info').innerHTML = `
+                <p><strong>위치:</strong> ${tank.location}</p>
+                <p><strong>규격:</strong> ${tank.rack_count} Racks, ${tank.rack_levels} Levels/Rack</p>
+                <p><strong>보관 현황:</strong> ${totalVials} / ${totalCapacity} Vials (빈 공간: ${totalCapacity - totalVials}개)</p>
+            `;
+
+            const tankVisual = document.getElementById('tank-visual');
+            tankVisual.innerHTML = '<h4 class="font-semibold mb-2">Rack 현황 (클릭하여 Box 확인)</h4>';
+            const visualContainer = document.createElement('div');
+            visualContainer.className = 'box-visual';
+            visualContainer.style.gridTemplateColumns = `repeat(${tank.rack_count}, 1fr)`;
+
+            for (let i = 0; i < tank.rack_count; i++) {
+                const rackEl = document.createElement('div');
+                rackEl.className = 'rack-visual';
+                rackEl.id = `rack-visual-${i}`;
+                rackEl.innerHTML = `<div class="rack-label">Rack ${i + 1}</div>`;
+                for (let j = 0; j < tank.rack_levels; j++) {
+                    const box_index = i * tank.rack_levels + j;
+                    const box = tank.boxes.find(b => b.box_index === box_index);
+                    const boxSlot = document.createElement('div');
+                    boxSlot.className = 'box-slot';
+                    if(box) boxSlot.id = `box-slot-${box.id}`;
+
+                    if (box && box.vials && box.vials.length > 0) boxSlot.classList.add('occupied');
+                    boxSlot.textContent = `${i + 1}-${j + 1}`;
+                    boxSlot.addEventListener('click', () => {
+                         if (!box) {
+                             showCustomAlert("이 위치에 해당하는 Box 데이터가 없습니다.", "error");
+                             return;
+                         }
+                        document.querySelectorAll('.rack-visual.selected').forEach(el => el.classList.remove('selected'));
+                        rackEl.classList.add('selected');
+                        renderBoxDetails(tank.id, box.id);
+                    });
+                    rackEl.appendChild(boxSlot);
+                }
+                visualContainer.appendChild(rackEl);
+            }
+            tankVisual.appendChild(visualContainer);
+        }
+        
+        function renderBoxDetails(tankId, boxId) {
+            const tank = state.tanks.find(t => t.id === tankId);
+            const box = tank?.boxes.find(b => b.id === boxId);
+            if (!box) return;
+
+            state.currentSelection.boxId = boxId;
+            state.currentSelection.vialPosition = null;
+            state.multiSelectedVials = [];
+            state.lastSelectedVialPosition = null;
+            
+            document.querySelectorAll('.box-slot.selected').forEach(el => el.classList.remove('selected'));
+            document.getElementById(`box-slot-${boxId}`)?.classList.add('selected');
+
+            document.getElementById('box-details-section').classList.remove('hidden');
+            document.getElementById('vial-details-section').classList.add('hidden');
+            // document.getElementById('change-box-spec-btn').onclick = () => showChangeSpecModal(tankId, boxIndex); // This function needs to be re-implemented if needed
+
+            const { tankName, boxName } = getLocationString(tankId, boxId, null);
+            document.getElementById('box-details-title').textContent = `Box 상세 정보 (Tank: ${tankName}, Box: ${boxName})`;
+
+            document.getElementById('vial-grid-legend').innerHTML = `
+                <div class="flex items-center"><div class="w-3 h-3 rounded-full mr-1" style="background-color: var(--vial-occupied-bg);"></div>보관</div>
+                <div class="flex items-center"><div class="w-3 h-3 rounded-full mr-1 border" style="background-color: var(--vial-empty-bg);"></div>빈 공간</div>
+                <div class="flex items-center"><div class="w-3 h-3 rounded-full mr-1" style="background-color: var(--vial-reserved-in-bg);"></div>입고예약</div>
+                <div class="flex items-center"><div class="w-3 h-3 rounded-full mr-1" style="background-color: var(--vial-reserved-out-bg);"></div>출고예약</div>
+                <div class="flex items-center"><div class="w-3 h-3 rounded-full mr-1" style="background-color: var(--vial-multi-selected-bg);"></div>다중선택</div>
+            `;
+
+            const gridContainer = document.getElementById('vial-grid-container');
+            gridContainer.innerHTML = '';
+            const vialGrid = document.createElement('div');
+            vialGrid.className = 'vial-grid';
+            vialGrid.style.gridTemplateColumns = `repeat(${box.box_size_x}, 1fr)`;
+
+            const totalPositions = box.box_size_x * box.box_size_y;
+            for (let i = 1; i <= totalPositions; i++) {
+                const vialEl = document.createElement('div');
+                vialEl.className = 'vial';
+                vialEl.dataset.position = i;
+                vialEl.innerHTML = `<span class="vial-pos-number">${i}</span>`;
+                
+                const vialData = box.vials.find(v => v.position === i);
+                const reservationData = state.reservations.find(r => r.status === 'pending' && r.location.boxId === boxId && r.location.vialPosition === i);
+
+                if (vialData) vialEl.classList.add('occupied');
+                else vialEl.classList.add('empty');
+
+                if (reservationData) {
+                    if (reservationData.type === 'in') vialEl.classList.add('reserved-in');
+                    if (reservationData.type === 'out') vialEl.classList.add('reserved-out');
+                }
+                
+                vialEl.addEventListener('click', (e) => handleVialClick(e, tankId, boxId, i, vialData));
+                vialGrid.appendChild(vialEl);
+            }
+            gridContainer.appendChild(vialGrid);
+            updateAdminUI(state.loggedInUser && state.loggedInUser.role === 'admin');
+        }
+
+        function handleVialClick(event, tankId, boxId, vialPosition, vialData) {
+            state.currentSelection.vialPosition = vialPosition;
+            const { ctrlKey, shiftKey } = event;
+
+            const reservationData = state.reservations.find(r => r.status === 'pending' && r.location.boxId === boxId && r.location.vialPosition === vialPosition);
+
+            if (reservationData) {
+                renderSingleVialDetails(tankId, boxId, vialPosition, vialData, reservationData);
+                return;
+            }
+
+            if (!vialData && !ctrlKey && !shiftKey) { // 빈 공간 단독 클릭
+                state.multiSelectedVials = [];
+                state.lastSelectedVialPosition = null;
+                renderSelectionDetails(); // 선택 해제
+                renderSingleVialDetails(tankId, boxId, vialPosition, null); // 빈 공간 정보 표시
+                return;
+            }
+            
+            const tank = state.tanks.find(t => t.id === tankId);
+            const box = tank.boxes.find(b => b.id === boxId);
+            const currentVial = box.vials.find(v => v.position === vialPosition);
+            const selectionId = currentVial?.id;
+            const isSelected = state.multiSelectedVials.some(v => v.vialId === selectionId);
+
+            if (shiftKey && state.lastSelectedVialPosition && vialData) {
+                state.multiSelectedVials = [];
+                const start = Math.min(state.lastSelectedVialPosition, vialPosition);
+                const end = Math.max(state.lastSelectedVialPosition, vialPosition);
+                for (let i = start; i <= end; i++) {
+                    const vialInShift = box.vials.find(v => v.position === i);
+                    if (vialInShift) {
+                        state.multiSelectedVials.push({ tankId, boxId, vialId: vialInShift.id, vialPosition: i });
+                    }
+                }
+            } else if (ctrlKey && vialData) {
+                if (isSelected) {
+                    state.multiSelectedVials = state.multiSelectedVials.filter(v => v.vialId !== selectionId);
+                } else {
+                    state.multiSelectedVials.push({ tankId, boxId, vialId: selectionId, vialPosition });
+                }
+                state.lastSelectedVialPosition = vialPosition;
+            } else if (vialData) {
+                state.multiSelectedVials = [{ tankId, boxId, vialId: selectionId, vialPosition }];
+                state.lastSelectedVialPosition = vialPosition;
+            } else {
+                 state.multiSelectedVials = [];
+                 state.lastSelectedVialPosition = null;
+            }
+            renderSelectionDetails();
+        }
+
+        function renderSelectionDetails() {
+            document.querySelectorAll('.vial.selected, .vial.multi-selected').forEach(v => v.classList.remove('selected', 'multi-selected'));
+            
+            state.multiSelectedVials.forEach(({ tankId, boxId, vialPosition }) => {
+                if (tankId === state.currentSelection.tankId && boxId === state.currentSelection.boxId) {
+                    const el = document.querySelector(`.vial[data-position='${vialPosition}']`);
+                    if (el) el.classList.add('multi-selected');
+                }
+            });
+
+            const selectionCount = state.multiSelectedVials.length;
+            if (selectionCount === 0) {
+                document.getElementById('vial-details-section').classList.add('hidden');
+            } else if (selectionCount === 1) {
+                const { tankId, boxId, vialPosition } = state.multiSelectedVials[0];
+                const box = state.tanks.find(t=>t.id===tankId)?.boxes.find(b=>b.id===boxId);
+                const vialData = box?.vials.find(v=>v.position===vialPosition);
+                renderSingleVialDetails(tankId, boxId, vialPosition, vialData);
+            } else {
+                renderMultiVialDetails();
+            }
+        }
+
+        function renderSingleVialDetails(tankId, boxId, vialPosition, vialData, reservationData = null) {
+            reservationData = reservationData || state.reservations.find(r => r.status === 'pending' && r.location.boxId === boxId && r.location.vialPosition === vialPosition);
+            
+            document.querySelectorAll('.vial.selected').forEach(el => el.classList.remove('selected'));
+            const currentVialEl = document.querySelector(`#box-details-section .vial[data-position='${vialPosition}']`);
+            if (currentVialEl) {
+                currentVialEl.classList.add('selected');
+            }
+
+            document.getElementById('vial-details-title').textContent = 'Vial 상세 정보';
+            const infoDisplay = document.getElementById('vial-info-display');
+            const actionsContainer = document.getElementById('vial-actions');
+            const { tankName, boxName, vialPos } = getLocationString(tankId, boxId, vialPosition);
+            const locationString = `<p class="p-2 bg-gray-100 rounded-md"><strong>위치:</strong> ${tankName}, ${boxName}, P${vialPos}</p>`;
+
+            document.querySelectorAll('.vial.selected-group').forEach(el => el.classList.remove('selected-group'));
+            
+            if (reservationData) {
+                const resType = reservationData.type === 'in' ? '입고' : '출고';
+                const vialDetails = reservationData.details.vialInfo;
+                infoDisplay.innerHTML = `${locationString}
+                    <div class="mt-2 p-2 bg-yellow-100 rounded-md">
+                        <p class="font-bold text-yellow-800">${resType} 예약됨 (예약일: ${reservationData.reservation_date})</p>
+                        <div class="mt-2 space-y-1 border-t border-yellow-300 pt-2">
+                        ${Object.entries({
+                            "세포주": vialDetails.cell_name, "Vial 번호": vialDetails.vial_id, "동결일": vialDetails.freeze_date,
+                            "농도": vialDetails.concentration, "동결 작업자": vialDetails.freeze_operator,
+                            "동결 횟수": vialDetails.freeze_count, "Origin": vialDetails.origin,
+                            "기타(공정내역)": vialDetails.process_details
+                        }).map(([key, value]) => `<p><strong>${key}:</strong> ${value || ''}</p>`).join('')}
+                        </div>
+                    </div>`;
+                actionsContainer.innerHTML = `<button id="cancel-reservation-from-vial-btn" class="w-full px-3 py-2 text-sm text-white bg-red-500 rounded-md hover:bg-red-600">예약 취소</button>`;
+                document.getElementById('cancel-reservation-from-vial-btn').onclick = () => {
+                    if (confirm(`${resType} 예약을 취소하시겠습니까?`)) {
+                        cancelReservation(reservationData.id);
+                    }
+                };
+            } else if (vialData) {
+                const box = state.tanks.find(t=>t.id===tankId).boxes.find(b=>b.id===boxId);
+                const vialIdentityString = getVialIdentityString(vialData);
+                box.vials.filter(v => getVialIdentityString(v) === vialIdentityString).forEach(v => {
+                    const el = document.querySelector(`.vial[data-position='${v.position}']`);
+                    if (el) el.classList.add('selected-group');
+                });
+                infoDisplay.innerHTML = `${locationString}<div class="mt-2 space-y-1">${Object.entries({
+                    "세포주": vialData.cell_name, "Vial 번호": vialData.vial_id, "동결일": vialData.freeze_date, "입고일": vialData.stock_date,
+                    "농도": vialData.concentration, "동결 작업자": vialData.freeze_operator,
+                    "동결 횟수": vialData.freeze_count, "Origin": vialData.origin,
+                    "기타(공정내역)": vialData.process_details
+                }).map(([key, value]) => `<p><strong>${key}:</strong> ${value || ''}</p>`).join('')}</div>`;
+                actionsContainer.innerHTML = `<button id="stock-out-action-btn" class="w-full px-3 py-2 text-sm text-white bg-red-500 rounded-md hover:bg-red-600">출고 / 출고예약</button>
+                                              <button id="move-action-btn" class="w-full px-3 py-2 text-sm text-white bg-yellow-500 rounded-md hover:bg-yellow-600">이동</button>`;
+                document.getElementById('stock-out-action-btn').onclick = () => showStockOutModal();
+                document.getElementById('move-action-btn').onclick = () => showMoveModal(state.multiSelectedVials);
+            } else {
+                infoDisplay.innerHTML = `${locationString}<p class="mt-2 text-gray-500">빈 공간입니다.</p>`;
+                actionsContainer.innerHTML = `<button id="stock-in-action-btn" class="w-full px-3 py-2 text-sm text-white bg-green-500 rounded-md hover:bg-green-600">입고 / 입고예약</button>`;
+                document.getElementById('stock-in-action-btn').onclick = () => showStockInModal(tankId, boxId, vialPosition);
+            }
+            document.getElementById('vial-details-section').classList.remove('hidden');
+        }
+        
+        function renderMultiVialDetails() {
+            document.querySelectorAll('.vial.selected').forEach(el => el.classList.remove('selected'));
+            document.getElementById('vial-details-title').textContent = `다중 선택된 Vial (${state.multiSelectedVials.length}개)`;
+            const infoDisplay = document.getElementById('vial-info-display');
+            const actionsContainer = document.getElementById('vial-actions');
+            
+            let listHTML = '<ul class="space-y-2">';
+            state.multiSelectedVials.forEach(({ tankId, boxId, vialPosition }) => {
+                const vial = state.tanks.find(t=>t.id===tankId)?.boxes.find(b=>b.id===boxId)?.vials.find(v=>v.position===vialPosition);
+                if (!vial) return;
+                const { tankName, boxName, vialPos } = getLocationString(tankId, boxId, vialPosition);
+                listHTML += `<li class="p-1 border-b text-xs"><strong>${vial.cell_name} (${vial.vial_id})</strong><br>${tankName}, ${boxName}, P${vialPos}</li>`;
+            });
+            listHTML += '</ul>';
+            infoDisplay.innerHTML = listHTML;
+
+            actionsContainer.innerHTML = `<button id="bulk-stock-out-btn" class="w-full px-3 py-2 text-sm text-white bg-red-500 rounded-md hover:bg-red-600">일괄 출고 / 예약</button>
+                                          <button id="bulk-move-btn" class="w-full px-3 py-2 text-sm text-white bg-yellow-500 rounded-md hover:bg-yellow-600">일괄 이동</button>`;
+            
+            document.getElementById('bulk-stock-out-btn').onclick = () => showStockOutModal();
+            document.getElementById('bulk-move-btn').onclick = () => showMoveModal(state.multiSelectedVials);
+            document.getElementById('vial-details-section').classList.remove('hidden');
+        }
+        
+        function getVialIdentityString(vial) {
+            return JSON.stringify({
+                c: vial.cell_name, f: vial.freeze_date, fo: vial.freeze_operator,
+                fc: vial.freeze_count, o: vial.origin, cc: vial.concentration
+            });
+        }
+        
+        function showStockInModal(tankId, boxId, startPosition) {
+            const today = new Date().toISOString().split('T')[0];
+            const modalHTML = `
+                <h3 class="text-xl font-bold mb-4">입고 / 입고예약</h3>
+                <form id="stock-in-form" class="space-y-4">
+                    <div>
+                        <h4 class="font-semibold text-gray-700 border-b pb-1 mb-2">Vial 정보</h4>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <input type="text" name="cell_name" placeholder="세포주 명" class="w-full p-2 border rounded" required>
+                            <input type="text" name="vial_id" placeholder="Vial 시작 번호" class="w-full p-2 border rounded" required>
+                            <input type="number" name="quantity" placeholder="Vial 개수" class="w-full p-2 border rounded" min="1" value="1" required>
+                            <div><label class="text-xs text-gray-500">동결일</label><input type="date" name="freeze_date" value="${today}" class="w-full p-2 border rounded" required></div>
+                            <input type="text" name="concentration" placeholder="세포 농도" class="w-full p-2 border rounded">
+                            <input type="text" name="freeze_operator" placeholder="동결 작업자" class="w-full p-2 border rounded" required>
+                            <input type="text" name="freeze_count" placeholder="동결 횟수 (예: 1회 동결함)" class="w-full p-2 border rounded">
+                            <input type="text" name="origin" placeholder="Origin 세포주 명" class="w-full p-2 border rounded">
+                            <textarea name="process_details" placeholder="기타 (공정 내역: 어떻게 제조된 Vial인지 설명)" class="w-full p-2 border rounded sm:col-span-2"></textarea>
+                        </div>
+                    </div>
+                    <div>
+                        <h4 class="font-semibold text-gray-700 border-b pb-1 mb-2">작업 정보</h4>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <input type="text" name="inOutOperator" placeholder="입/출고 작업자 이름" class="w-full p-2 border rounded" value="" required>
+                            <input type="text" name="proposalId" placeholder="기안번호" class="w-full p-2 border rounded">
+                            <textarea name="workDetails" placeholder="기타 (작업 내역: 입고/출고/이동 내역과, Vial로 어떤 작업을 할 것인지 설명)" class="w-full p-2 border rounded sm:col-span-2"></textarea>
+                        </div>
+                    </div>
+                    <div class="pt-2">
+                        <div class="flex items-center"><input type="checkbox" id="is-reservation-in" name="isReservation" class="mr-2 h-4 w-4"><label for="is-reservation-in">예약하기 (예약 시, 예약일 지정)</label></div>
+                        <input type="date" name="reservation_date" class="w-full p-2 border rounded mt-2" style="display:none;">
+                    </div>
+                    <div class="flex justify-end space-x-2 pt-4">
+                        <button type="button" class="cancel-modal-btn px-4 py-2 bg-gray-300 rounded">취소</button>
+                        <button type="submit" class="px-4 py-2 text-white bg-blue-500 rounded">확인</button>
+                    </div>
+                </form>
+            `;
+            showModal(modalHTML);
+            
+            const form = document.getElementById('stock-in-form');
+            const isReservationCheckbox = document.getElementById('is-reservation-in');
+            const reservationDateInput = form.elements['reservation_date'];
+
+            isReservationCheckbox.onchange = () => { reservationDateInput.style.display = isReservationCheckbox.checked ? 'block' : 'none'; };
+
+            form.addEventListener('submit', (e) => handleStockInSubmit(e, tankId, boxId, startPosition));
+        }
+
+        async function handleStockInSubmit(e, tankId, boxId, startPosition) {
+            e.preventDefault();
+            const form = e.target;
+            const formData = new FormData(form);
+            const data = Object.fromEntries(formData.entries());
+            const quantity = parseInt(data.quantity, 10) || 1;
+            const tank = state.tanks.find(t => t.id === tankId);
+            const box = tank.boxes.find(b => b.id === boxId);
+            const isReservation = form.elements.isReservation.checked;
+
+            let occupiedPositions = [];
+            for (let i = 0; i < quantity; i++) {
+                const currentPos = startPosition + i;
+                if (currentPos < 1 || currentPos > (box.box_size_x * box.box_size_y) || box.vials.some(v => v.position === currentPos) || state.reservations.some(r => r.status === 'pending' && r.location.boxId === boxId && r.location.vialPosition === currentPos)) {
+                    occupiedPositions.push(currentPos);
+                }
+            }
+            if (occupiedPositions.length > 0) {
+                showCustomAlert(`오류: 다음 위치가 잘못되었거나 이미 Vial이 보관 또는 예약 중입니다: ${occupiedPositions.join(', ')}`, 'error'); return;
+            }
+            
+            const vialIdInput = data.vial_id;
+            const vialIdMatch = vialIdInput.match(/^(.*?)(\d+)$/);
+            let vialPrefix = '', vialNum = NaN, numPartLength = 1;
+
+            if (vialIdMatch) {
+                vialPrefix = vialIdMatch[1];
+                vialNum = parseInt(vialIdMatch[2], 10);
+                numPartLength = vialIdMatch[2].length;
+            } else {
+                vialPrefix = vialIdInput;
+                vialNum = 1;
+            }
+
+            try {
+                const recordsToInsert = [];
+                for (let i = 0; i < quantity; i++) {
+                    const currentPos = startPosition + i;
+                    const { tankName, boxName } = getLocationString(tankId, boxId, currentPos);
+                    const currentVialNum = vialNum + i;
+                    const currentVialId = `${vialPrefix}${String(currentVialNum).padStart(numPartLength, '0')}`;
+                    
+                    const vialInfo = {
+                        cell_name: data.cell_name, vial_id: currentVialId, freeze_date: data.freeze_date,
+                        concentration: data.concentration, freeze_operator: data.freeze_operator,
+                        freeze_count: data.freeze_count, origin: data.origin, process_details: data.process_details,
+                        position: currentPos,
+                        box_id: boxId,
+                        stock_date: isReservation ? null : new Date().toISOString().split('T')[0]
+                    };
+
+                    const workInfo = {
+                        workDate: new Date().toISOString().split('T')[0],
+                        action: isReservation ? '입고예약' : '입고',
+                        inOutOperator: data.inOutOperator, processOperator: 'N/A',
+                        tankLocation: tankName, boxLocation: boxName, vialLocation: String(currentPos),
+                        proposalId: data.proposalId, workDetails: data.workDetails,
+                        userEmail: state.loggedInUser.email
+                    };
+
+                    recordsToInsert.push({ isReservation, reservation_date: data.reservation_date, vialInfo, workInfo });
+                }
+
+                if (isReservation) {
+                    if (!data.reservation_date) { showCustomAlert('예약일을 지정해주세요.', 'error'); return; }
+                    const reservationPayloads = recordsToInsert.map(r => ({
+                        type: 'in', cell_name: r.vialInfo.cell_name,
+                        location: { tankId, boxId, vialPosition: r.vialInfo.position },
+                        details: { workInfo: r.workInfo, vialInfo: r.vialInfo },
+                        reservation_date: r.reservation_date, status: 'pending'
+                    }));
+                    const { error } = await _supabase.from('reservations').insert(reservationPayloads);
+                    if (error) throw error;
+                } else {
+                    const vialPayloads = recordsToInsert.map(r => r.vialInfo);
+                    const { error } = await _supabase.from('vials').insert(vialPayloads);
+                    if (error) throw error;
+                }
+
+                const historyPayloads = recordsToInsert.map(r => ({ work_info: r.workInfo, vial_info: r.vialInfo }));
+                const { error: historyError } = await _supabase.from('history').insert(historyPayloads);
+                if (historyError) throw historyError;
+
+                closeModal();
+                showCustomAlert(`${quantity}개의 Vial이 성공적으로 ${isReservation ? '예약' : '입고'}되었습니다.`, 'success');
+            } catch (error) {
+                console.error("입고 처리 실패:", error);
+                showCustomAlert(`입고 처리 중 오류가 발생했습니다: ${error.message}`, "error");
+            }
+        }
+        
+        function showStockOutModal() {
+            const targets = state.multiSelectedVials;
+            if (!targets || targets.length === 0) return;
+
+            const isBulk = targets.length > 1;
+            const targetVials = targets.map(({tankId, boxId, vialPosition}) => 
+                state.tanks.find(t=>t.id===tankId)?.boxes.find(b=>b.id===boxId)?.vials.find(v=>v.position===vialPosition)
+            );
+            
+            const modalHTML = `
+                <h3 class="text-xl font-bold mb-4">출고 / 출고예약 (${targets.length}개)</h3>
+                <p class="text-sm mb-4">${isBulk ? '선택된 모든 Vial에 적용됩니다.' : `대상: ${targetVials[0].cell_name} (${targetVials[0].vial_id})`}</p>
+                <form id="stock-out-form" class="space-y-4 mt-4">
+                     <div>
+                        <h4 class="font-semibold text-gray-700 border-b pb-1 mb-2">작업 정보</h4>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <input type="text" name="inOutOperator" placeholder="입/출고 작업자 이름" class="w-full p-2 border rounded" value="" required>
+                            <input type="text" name="processOperator" placeholder="공정 작업자" class="w-full p-2 border rounded">
+                            <input type="text" name="proposalId" placeholder="기안번호" class="w-full p-2 border rounded">
+                            <textarea name="workDetails" placeholder="기타 (작업 내역)" class="w-full p-2 border rounded sm:col-span-2"></textarea>
+                        </div>
+                    </div>
+                    <div class="pt-2">
+                        <div class="flex items-center"><input type="checkbox" id="is-reservation-out" name="isReservation" class="mr-2 h-4 w-4"><label for="is-reservation-out">예약하기 (예약 시, 예약일 지정)</label></div>
+                        <input type="date" name="reservation_date" class="w-full p-2 border rounded mt-2" style="display:none;">
+                    </div>
+                    <div class="flex justify-end space-x-2 mt-4">
+                        <button type="button" class="cancel-modal-btn px-4 py-2 bg-gray-300 rounded">취소</button>
+                        <button type="submit" class="px-4 py-2 text-white bg-red-500 rounded">확인</button>
+                    </div>
+                </form>
+            `;
+            showModal(modalHTML);
+            
+            const form = document.getElementById('stock-out-form');
+            const isReservationCheckbox = document.getElementById('is-reservation-out');
+            isReservationCheckbox.onchange = () => { form.elements['reservation_date'].style.display = isReservationCheckbox.checked ? 'block' : 'none'; };
+
+            form.addEventListener('submit', (e) => handleStockOutSubmit(e, targets, targetVials));
+        }
+
+        async function handleStockOutSubmit(e, targets, targetVials) {
+            e.preventDefault();
+            const form = e.target;
+            const formData = new FormData(form);
+            const data = Object.fromEntries(formData.entries());
+            const isReservation = form.elements.isReservation.checked;
+
+            try {
+                const recordsToProcess = [];
+                for (let i = 0; i < targets.length; i++) {
+                    const { tankId, boxId, vialPosition, vialId } = targets[i];
+                    const vial = targetVials[i];
+                    const { tankName, boxName, vialPos } = getLocationString(tankId, boxId, vialPosition);
+                    
+                    const workInfo = {
+                        workDate: new Date().toISOString().split('T')[0],
+                        action: isReservation ? '출고예약' : '출고',
+                        inOutOperator: data.inOutOperator, processOperator: data.processOperator || 'N/A',
+                        tankLocation: tankName, boxLocation: boxName, vialLocation: vialPos,
+                        proposalId: data.proposalId, workDetails: data.workDetails,
+                        userEmail: state.loggedInUser.email
+                    };
+                    recordsToProcess.push({ vial, vialId, tankId, boxId, workInfo, reservation_date: data.reservation_date });
+                }
+                
+                if (isReservation) {
+                    if (!data.reservation_date) { showCustomAlert('예약일을 지정해주세요.', 'error'); return; }
+                     const reservationPayloads = recordsToProcess.map(r => ({
+                        type: 'out', cell_name: r.vial.cell_name,
+                        location: { tankId: r.tankId, boxId: r.boxId, vialPosition: r.vial.position, vialId: r.vial.id },
+                        details: { workInfo: r.workInfo, vialInfo: r.vial },
+                        reservation_date: r.reservation_date, status: 'pending'
+                    }));
+                    const { error } = await _supabase.from('reservations').insert(reservationPayloads);
+                    if (error) throw error;
+                } else {
+                    const vialIdsToDelete = recordsToProcess.map(r => r.vialId);
+                    const { error } = await _supabase.from('vials').delete().in('id', vialIdsToDelete);
+                    if (error) throw error;
+                }
+
+                const historyPayloads = recordsToProcess.map(r => ({ work_info: r.workInfo, vial_info: r.vial }));
+                const { error: historyError } = await _supabase.from('history').insert(historyPayloads);
+                if (historyError) throw historyError;
+
+                closeModal();
+                showCustomAlert(`${targets.length}개의 Vial이 성공적으로 ${isReservation ? '예약' : '출고'}되었습니다.`, 'success');
+            } catch (error) {
+                console.error("출고 처리 실패:", error);
+                showCustomAlert(`출고 처리 중 오류가 발생했습니다: ${error.message}`, "error");
+            }
+        }
+
+        async function showMoveModal(targets) {
+            if (!targets || targets.length === 0) return;
+
+            const tankOptions = state.tanks.map(tank => `<option value="${tank.id}">${tank.name}</option>`).join('');
+
+            const modalHTML = `
+                <h3 class="text-xl font-bold mb-4">Vial 이동 (${targets.length}개)</h3>
+                <p class="text-sm mb-4">이동할 목적지를 선택하세요.</p>
+                <form id="move-vial-form" class="space-y-4">
+                    <div>
+                        <h4 class="font-semibold text-gray-700 border-b pb-1 mb-2">목적지 정보</h4>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label for="dest-tank" class="text-sm font-medium">Tank</label>
+                                <select id="dest-tank" name="destTankId" class="w-full p-2 border rounded mt-1" required>
+                                    <option value="">-- 탱크 선택 --</option>
+                                    ${tankOptions}
+                                </select>
+                            </div>
+                            <div>
+                                <label for="dest-box" class="text-sm font-medium">Box</label>
+                                <select id="dest-box" name="destBoxId" class="w-full p-2 border rounded mt-1" required disabled>
+                                    <option value="">-- 박스 선택 --</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="dest-pos" class="text-sm font-medium">시작 위치</label>
+                                <input type="number" id="dest-pos" name="destPosition" class="w-full p-2 border rounded mt-1" min="1" required>
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <h4 class="font-semibold text-gray-700 border-b pb-1 mb-2">작업 정보</h4>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <input type="text" name="inOutOperator" placeholder="작업자 이름" class="w-full p-2 border rounded" value="" required>
+                            <input type="text" name="proposalId" placeholder="기안번호" class="w-full p-2 border rounded">
+                            <textarea name="workDetails" placeholder="기타 (작업 내역)" class="w-full p-2 border rounded sm:col-span-2"></textarea>
+                        </div>
+                    </div>
+                    <div class="flex justify-end space-x-2 pt-4">
+                        <button type="button" class="cancel-modal-btn px-4 py-2 bg-gray-300 rounded">취소</button>
+                        <button type="submit" class="px-4 py-2 text-white bg-yellow-500 rounded">이동 실행</button>
+                    </div>
+                </form>
+            `;
+            showModal(modalHTML);
+
+            const destTankSelect = document.getElementById('dest-tank');
+            const destBoxSelect = document.getElementById('dest-box');
+
+            destTankSelect.addEventListener('change', (e) => {
+                const selectedTankId = e.target.value;
+                destBoxSelect.innerHTML = '<option value="">-- 박스 선택 --</option>';
+                destBoxSelect.disabled = true;
+
+                if (selectedTankId) {
+                    const tank = state.tanks.find(t => t.id === selectedTankId);
+                    if (tank) {
+                        const boxOptions = tank.boxes.map((box) => {
+                            const { boxName } = getLocationString(tank.id, box.id, null);
+                            return `<option value="${box.id}">${boxName}</option>`;
+                        }).join('');
+                        destBoxSelect.innerHTML += boxOptions;
+                        destBoxSelect.disabled = false;
+                    }
+                }
+            });
+
+            document.getElementById('move-vial-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                handleMoveSubmit(e, targets);
+            });
+        }
+        
+        async function handleMoveSubmit(e, targets) {
+            const form = e.target;
+            const formData = new FormData(form);
+            const data = Object.fromEntries(formData.entries());
+
+            const destTankId = data.destTankId;
+            const destBoxId = data.destBoxId;
+            const startPosition = parseInt(data.destPosition, 10);
+            
+            const destTank = state.tanks.find(t => t.id === destTankId);
+            const destBox = destTank.boxes.find(b => b.id === destBoxId);
+
+            // 1. 목적지 유효성 검사
+            for (let i = 0; i < targets.length; i++) {
+                const newPosition = startPosition + i;
+                if (newPosition < 1 || newPosition > (destBox.box_size_x * destBox.box_size_y)) {
+                    showCustomAlert(`오류: 목적지 위치(${newPosition})가 Box 범위를 벗어납니다.`, 'error');
+                    return;
+                }
+                const isOccupied = destBox.vials.some(v => v.position === newPosition);
+                const isReserved = state.reservations.some(r => r.status === 'pending' && r.location.boxId === destBoxId && r.location.vialPosition === newPosition);
+                if (isOccupied || isReserved) {
+                    showCustomAlert(`오류: 목적지 위치(${newPosition})에 이미 다른 Vial이 있거나 예약되어 있습니다.`, 'error');
+                    return;
+                }
+            }
+            
+            try {
+                const vials_to_move = targets.map(t => ({ id: t.vialId }));
+                const work_info_template = {
+                    inOutOperator: data.inOutOperator,
+                    proposalId: data.proposalId,
+                    workDetails: data.workDetails || ''
+                };
+                
+                const { error } = await _supabase.rpc('move_vials', {
+                    vials_to_move,
+                    dest_box_id: destBoxId,
+                    start_position: startPosition,
+                    work_info_template,
+                    user_email_param: state.loggedInUser.email
+                });
+
+                if (error) throw error;
+                
+                closeModal();
+                showCustomAlert(`${targets.length}개 Vial의 이동이 완료되었습니다.`, 'success');
+
+            } catch (error) {
+                console.error("Vial 이동 실패:", error);
+                showCustomAlert(`Vial 이동 중 오류가 발생했습니다: ${error.message}`, "error");
+            }
+        }
+
+        function renderReservationsTable() {
+            const tableBody = document.getElementById('reservations-table-body');
+            tableBody.innerHTML = '';
+            const today = new Date().toISOString().split('T')[0];
+
+            state.reservations.filter(r => r.status === 'pending').forEach(res => {
+                const isOverdue = res.reservation_date < today;
+                const { tankName, boxName, vialPos } = getLocationString(res.location.tankId, res.location.boxId, res.location.vialPosition);
+                const locationStr = `${tankName}, ${boxName}, P${vialPos}`;
+                const row = document.createElement('tr');
+                row.className = isOverdue ? 'bg-red-100' : '';
+                row.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap"><input type="checkbox" class="reservation-checkbox" data-id="${res.id}"></td>
+                    <td class="px-6 py-4 whitespace-nowrap"><span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${res.type === 'in' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">${res.type === 'in' ? '입고' : '출고'}</span></td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${res.cell_name}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${locationStr}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${res.details.workInfo.proposalId || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${res.reservation_date} ${isOverdue ? '<span class="text-red-600 font-bold">(기한 지남)</span>' : ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                        <button class="text-indigo-600 hover:text-indigo-900 execute-reservation-btn" data-id="${res.id}">실행</button>
+                        <button class="text-red-600 hover:text-red-900 ml-4 cancel-reservation-btn" data-id="${res.id}">취소</button>
+                    </td>
+                `;
+                tableBody.appendChild(row);
+            });
+
+            document.querySelectorAll('.execute-reservation-btn').forEach(btn => {
+                btn.onclick = () => {
+                    if(confirm('이 예약을 실행하시겠습니까?')) {
+                        executeReservation(btn.dataset.id);
+                    }
+                }
+            });
+            document.querySelectorAll('.cancel-reservation-btn').forEach(btn => {
+                btn.onclick = () => {
+                    if(confirm('이 예약을 취소하시겠습니까?')) {
+                        cancelReservation(btn.dataset.id);
+                    }
+                }
+            });
+            updateExecuteSelectedButtonState();
+        }
+
+        async function executeReservation(reservationId) {
+            const res = state.reservations.find(r => r.id === reservationId);
+            if (!res) return;
+
+            const { tankId, boxId, vialPosition, vialId } = res.location;
+            
+            res.details.workInfo.action = res.type === 'in' ? '예약입고' : '예약출고';
+            res.details.workInfo.workDate = new Date().toISOString().split('T')[0];
+            res.details.workInfo.userEmail = state.loggedInUser.email;
+
+            try {
+                if (res.type === 'in') {
+                    const newVial = { ...res.details.vialInfo, stock_date: new Date().toISOString().split('T')[0] };
+                    const { error: insertError } = await _supabase.from('vials').insert(newVial);
+                    if (insertError) throw insertError;
+
+                    await _supabase.from('history').insert({ work_info: res.details.workInfo, vial_info: newVial });
+                } else if (res.type === 'out') {
+                    const { error: deleteError } = await _supabase.from('vials').delete().eq('id', vialId);
+                     if (deleteError) throw deleteError;
+                    
+                    await _supabase.from('history').insert({ work_info: res.details.workInfo, vial_info: res.details.vialInfo });
+                }
+                
+                await _supabase.from('reservations').delete().eq('id', reservationId);
+            } catch(error) {
+                console.error("예약 실행 실패:", error);
+                showCustomAlert(`예약 실행 중 오류가 발생했습니다: ${error.message}`, "error");
+            }
+        }
+
+        async function cancelReservation(reservationId) {
+            const res = state.reservations.find(r => r.id === reservationId);
+            if (!res) return;
+            
+            const operatorName = prompt("예약 취소를 위해 작업자 이름을 입력해주세요:", "");
+            if (operatorName === null || operatorName.trim() === "") {
+                showCustomAlert("작업자 이름이 입력되지 않아 취소되었습니다.", "info");
+                return;
+            }
+
+            const workInfo = {
+                workDate: new Date().toISOString().split('T')[0],
+                action: '예약취소',
+                inOutOperator: operatorName,
+                userEmail: state.loggedInUser.email,
+                workDetails: `'${res.reservation_date}'에 예약된 '${res.cell_name}'의 ${res.type === 'in' ? '입고' : '출고'} 예약을 취소함.`
+            };
+
+            try {
+                await _supabase.from('history').insert({ work_info: workInfo, vial_info: res.details.vialInfo });
+                await _supabase.from('reservations').delete().eq('id', reservationId);
+                showCustomAlert('예약이 취소되었습니다.', 'success');
+            } catch (error) {
+                console.error("예약 취소 실패:", error);
+                showCustomAlert(`예약 취소 중 오류가 발생했습니다: ${error.message}`, "error");
+            }
+        }
+        
+        function updateExecuteSelectedButtonState() {
+            const anyChecked = document.querySelector('.reservation-checkbox:checked');
+            document.getElementById('execute-selected-reservations-btn').disabled = !anyChecked;
+            document.getElementById('cancel-selected-reservations-btn').disabled = !anyChecked;
+        }
+
+        function renderHistoryTable() {
+            const tableBody = document.getElementById('history-table-body');
+            tableBody.innerHTML = '';
+            state.history.forEach((log, index) => {
+                const row = document.createElement('tr');
+                const work = log.work_info || {};
+                const vial = log.vial_info || {};
+                row.innerHTML = `
+                    <td class="px-2 py-2 text-center text-sm text-gray-500">${state.history.length - index}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${work.workDate || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-900">${work.action || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${work.inOutOperator || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${work.processOperator || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${work.tankLocation || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${work.boxLocation || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${work.vialLocation || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${work.proposalId || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500 break-all">${work.workDetails || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-900">${vial.cell_name || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${vial.vial_id || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${vial.freeze_date || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${vial.stock_date || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${vial.concentration || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${vial.freeze_operator || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${vial.freeze_count || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500">${vial.origin || ''}</td>
+                    <td class="px-2 py-2 text-sm text-gray-500 break-all">${vial.process_details || ''}</td>
+                `;
+                tableBody.appendChild(row);
+            });
+        }
+        
+        function exportToCsv(filename, rows) {
+            if (rows.length === 0) return;
+            const headers = Object.keys(rows[0]);
+            const csvContent = rows.map(row => 
+                headers.map(header => `"${String(row[header] || '').replace(/"/g, '""')}"`).join(',')
+            ).join('\n');
+
+            const fullCsv = `\uFEFF${headers.join(',')}\n${csvContent}`;
+            const blob = new Blob([fullCsv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = filename;
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function handleHistoryCsvExport() {
+            if (state.history.length === 0) { showCustomAlert('내보낼 기록이 없습니다.'); return; }
+            const flattenedRows = state.history.map((log, index) => {
+                const work = log.work_info || {};
+                const vial = log.vial_info || {};
+                return {
+                    'No.': state.history.length - index,
+                    '작업일': work.workDate, '작업': work.action, '입/출고작업자': work.inOutOperator, '공정작업자': work.processOperator,
+                    'Tank위치': work.tankLocation, 'Box위치': work.boxLocation, 'Vial위치': work.vialLocation,
+                    '기안번호': work.proposalId, '기타(작업내역)': work.workDetails,
+                    '세포주': vial.cell_name, 'Vial번호': vial.vial_id, '동결일': vial.freeze_date, '입고일': vial.stock_date, '농도': vial.concentration,
+                    '동결작업자': vial.freeze_operator, '동결횟수': vial.freeze_count, 'Origin': vial.origin, '기타(공정내역)': vial.process_details
+                };
+            });
+            exportToCsv(`세포주관리대장_기록_${new Date().toISOString().split('T')[0]}.csv`, flattenedRows);
+        }
+
+        function handleStatusCsvExport() {
+            const allVials = [];
+            state.tanks.forEach(tank => {
+                tank.boxes.forEach((box) => {
+                    const { tankName, boxName } = getLocationString(tank.id, box.id, null);
+                    box.vials.forEach(vial => {
+                        allVials.push({
+                            'Tank': tankName, 'Box': boxName, 'Position': vial.position,
+                            '세포주': vial.cell_name, 'Vial번호': vial.vial_id, '동결일': vial.freeze_date, '입고일': vial.stock_date,
+                            '농도': vial.concentration, '동결작업자': vial.freeze_operator, '동결횟수': vial.freeze_count,
+                            'Origin': vial.origin, '기타(공정내역)': vial.process_details
+                        });
+                    });
+                });
+            });
+
+            if (allVials.length === 0) {
+                showCustomAlert('내보낼 데이터가 없습니다.'); return;
+            }
+            exportToCsv(`세포주현황_${new Date().toISOString().split('T')[0]}.csv`, allVials);
+        }
+
+        function parseCsv(text) {
+            const lines = text.replace(/\r/g, '').split('\n').filter(line => line.trim() !== '');
+            if (lines.length < 2) return [];
+            const header = lines[0].split(',').map(h => h.trim().replace(/"/g, ''));
+            return lines.slice(1).map(line => {
+                const obj = {};
+                const values = line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/);
+                header.forEach((key, i) => {
+                    let value = (values[i] || '').trim();
+                    if (value.startsWith('"') && value.endsWith('"')) value = value.substring(1, value.length - 1);
+                    obj[key] = value;
+                });
+                return obj;
+            });
+        }
+        
+        async function handleHistoryCsvImport(e, mode) {
+            const file = e.target.files[0];
+            if (!file) return;
+            
+            if (mode === 'overwrite' && !confirm('정말 모든 기록을 삭제하고 이 파일의 내용으로 덮어쓰시겠습니까? 이 작업은 되돌릴 수 없습니다.')) {
+                e.target.value = ''; return;
+            }
+            
+            const reader = new FileReader();
+            reader.onload = async (event) => {
+                try {
+                    const rows = parseCsv(event.target.result);
+                    if (rows.length === 0) throw new Error('CSV 파일이 비어있거나 형식이 잘못되었습니다.');
+
+                    const newHistoryEntries = rows.map(row => {
+                         const workInfo = {
+                            workDate: row['작업일'], action: row['작업'], inOutOperator: row['입/출고작업자'],
+                            processOperator: row['공정작업자'], tankLocation: row['Tank위치'], boxLocation: row['Box위치'],
+                            vialLocation: row['Vial위치'], proposalId: row['기안번호'], workDetails: row['기타(작업내역)']
+                        };
+                        const vialInfo = {
+                            cell_name: row['세포주'], vial_id: row['Vial번호'], freeze_date: row['동결일'], stock_date: row['입고일'],
+                            concentration: row['농도'], freeze_operator: row['동결작업자'], freeze_count: row['동결횟수'],
+                            origin: row['Origin'], process_details: row['기타(공정내역)']
+                        };
+                        if (!workInfo.workDate || !workInfo.action || !vialInfo.cell_name) return null;
+                        return { timestamp: new Date(workInfo.workDate), work_info: workInfo, vial_info: vialInfo };
+                    }).filter(Boolean);
+
+                    if (newHistoryEntries.length === 0) throw new Error('유효한 기록을 찾을 수 없습니다.');
+                    
+                    if(mode === 'overwrite') {
+                        const { error } = await _supabase.from('history').delete().neq('id', '00000000-0000-0000-0000-000000000000'); // Delete all
+                        if (error) throw error;
+                    }
+                    
+                    const { error: insertError } = await _supabase.from('history').insert(newHistoryEntries);
+                    if(insertError) throw insertError;
+
+                    showCustomAlert(`${newHistoryEntries.length}개의 기록을 성공적으로 ${mode === 'add' ? '추가' : '가져'}왔습니다.`, 'success');
+                } catch (err) {
+                    showCustomAlert(`CSV 파일 처리 중 오류 발생: ${err.message}`, 'error');
+                } finally {
+                    e.target.value = '';
+                }
+            };
+            reader.readAsText(file, 'UTF-8');
+        }
+
+        async function handleStatusCsvImport(e) {
+            if (!confirm('경고: 현황 CSV를 가져오면 현재 보관된 모든 Vial 정보가 삭제되고 파일의 내용으로 대체됩니다. 계속하시겠습니까?')) {
+                e.target.value = ''; return;
+            }
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = async (event) => {
+                try {
+                    const rows = parseCsv(event.target.result);
+                    if (rows.length === 0) throw new Error('CSV 파일이 비어있거나 형식이 잘못되었습니다.');
+                    
+                    // Clear all existing vials first
+                    const { error: deleteError } = await _supabase.from('vials').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+                    if(deleteError) throw deleteError;
+                    
+                    let importedCount = 0;
+                    let errorCount = 0;
+                    const vialsToInsert = [];
+
+                    for (const row of rows) {
+                        const tank = state.tanks.find(t => t.name === row['Tank']);
+                        if (!tank) { errorCount++; continue; }
+
+                        const match = (row['Box'] || '').match(/R(\d+)-(\d+)/);
+                        if (!match) { errorCount++; continue; }
+                        
+                        const rackIndex = parseInt(match[1], 10) - 1;
+                        const levelIndex = parseInt(match[2], 10) - 1;
+                        const box_index = rackIndex * tank.rack_levels + levelIndex;
+                        const box = tank.boxes.find(b => b.box_index === box_index);
+                        const position = parseInt(row['Position'], 10);
+
+                        if (!box || isNaN(position) || position < 1 || position > (box.box_size_x * box.box_size_y)) {
+                            errorCount++; continue;
+                        }
+
+                        vialsToInsert.push({
+                            box_id: box.id,
+                            position: position, cell_name: row['세포주'], vial_id: row['Vial번호'],
+                            freeze_date: row['동결일'], stock_date: row['입고일'], concentration: row['농도'], freeze_operator: row['동결작업자'],
+                            freeze_count: row['동결횟수'], origin: row['Origin'], process_details: row['기타(공정내역)']
+                        });
+                        importedCount++;
+                    }
+                    
+                    if (vialsToInsert.length > 0) {
+                        const { error } = await _supabase.from('vials').insert(vialsToInsert);
+                        if (error) throw error;
+                    }
+
+                    let message = `${importedCount}개의 Vial 정보를 성공적으로 가져왔습니다.`;
+                    if (errorCount > 0) message += ` ${errorCount}개의 행은 위치 정보가 잘못되어 무시되었습니다.`;
+                    showCustomAlert(message, 'success');
+
+                } catch (err) {
+                    showCustomAlert(`CSV 파일 처리 중 오류 발생: ${err.message}`, 'error');
+                } finally {
+                    e.target.value = '';
+                }
+            };
+            reader.readAsText(file, 'UTF-8');
+        }
+
+        function getLocationString(tankId, boxId, vialPosition) {
+            const tank = state.tanks.find(t => t.id === tankId);
+            if (!tank) return { tankName: 'N/A', boxName: 'N/A', vialPos: 'N/A' };
+            const box = tank.boxes.find(b => b.id === boxId);
+            if (!box) return { tankName: tank.name, boxName: 'N/A', vialPos: 'N/A' };
+
+            const rackIndex = Math.floor(box.box_index / tank.rack_levels);
+            const levelIndex = box.box_index % tank.rack_levels;
+            return {
+                tankName: tank.name,
+                boxName: `R${rackIndex + 1}-${levelIndex + 1}`,
+                vialPos: vialPosition ? `${vialPosition}` : 'N/A'
+            };
+        }
+
+        function handleSearch(e) {
+            const query = e.target.value.toLowerCase();
+            const resultsContainer = document.getElementById('search-results-container');
+            
+            document.querySelectorAll('#search-results-summary [data-cell-name]').forEach(el => {
+                const cellName = (el.dataset.cellName || '').toLowerCase();
+                el.classList.toggle('bg-yellow-200', query && cellName.includes(query));
+            });
+
+            if (!query) {
+                resultsContainer.innerHTML = '';
+                return;
+            }
+            
+            const results = state.tanks.flatMap((tank) => 
+                tank.boxes.flatMap((box) => 
+                    (box.vials || [])
+                        .filter(vial => 
+                            (vial.cell_name || '').toLowerCase().includes(query) || 
+                            (vial.vial_id || '').toLowerCase().includes(query) || 
+                            (vial.origin || '').toLowerCase().includes(query)
+                        )
+                        .map(vial => ({ tank, box, vial }))
+                )
+            );
+
+            let resultsHTML = '<h4 class="font-semibold mt-4 mb-2">검색 결과</h4>';
+            if (results.length === 0) {
+                resultsHTML += '<p>검색 결과가 없습니다.</p>';
+            } else {
+                resultsHTML += `
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50"><tr>
+                            <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">세포주 (ID: Vial 번호)</th>
+                            <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">농도</th>
+                            <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">위치 (R: Rack 위치, P: Vial 위치)</th>
+                            <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">동결일</th>
+                            <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Origin</th>
+                        </tr></thead>
+                        <tbody class="bg-white divide-y divide-gray-200">`;
+                results.forEach(({ tank, box, vial }) => {
+                    const { tankName, boxName, vialPos } = getLocationString(tank.id, box.id, vial.position);
+                    const locationStr = `${tankName}, ${boxName}, P${vialPos}`;
+                    resultsHTML += `
+                        <tr class="hover:bg-gray-50 cursor-pointer search-result-item" data-tank-id="${tank.id}" data-box-id="${box.id}" data-vial-pos="${vial.position}">
+                            <td class="px-4 py-2 whitespace-nowrap"><strong>${vial.cell_name}</strong><br><small>ID: ${vial.vial_id}</small></td>
+                            <td class="px-4 py-2 text-sm text-gray-600">${vial.concentration || ''}</td>
+                            <td class="px-4 py-2 text-sm text-gray-600">${locationStr}</td>
+                            <td class="px-4 py-2 text-sm text-gray-600">${vial.freeze_date || ''}</td>
+                            <td class="px-4 py-2 text-sm text-gray-600">${vial.origin || ''}</td>
+                        </tr>
+                    `;
+                });
+                resultsHTML += '</tbody></table>';
+            }
+            resultsContainer.innerHTML = resultsHTML;
+
+            document.querySelectorAll('.search-result-item').forEach(item => {
+                item.onclick = () => {
+                    const { tankId, boxId, vialPos } = item.dataset;
+                    navigateTo('status');
+                    setTimeout(() => { // Allow page to render first
+                        renderTankDetails(tankId);
+                        renderBoxDetails(tankId, boxId);
+                        const vialEl = document.querySelector(`.vial[data-position='${vialPos}']`);
+                        if(vialEl) {
+                           vialEl.click();
+                           vialEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }
+                    }, 100);
+                };
+            });
+        }
+
+        function renderSearchSummary() {
+            const summaryContainer = document.getElementById('search-results-summary');
+            const cellSummary = state.tanks.flatMap(t => t.boxes).flatMap(b => b.vials || [])
+                .reduce((acc, vial) => {
+                    acc[vial.cell_name] = (acc[vial.cell_name] || 0) + 1;
+                    return acc;
+                }, {});
+
+            let summaryHTML = '<h4 class="font-semibold mb-2">보유 세포주 현황</h4><div class="grid grid-cols-2 md:grid-cols-4 gap-2">';
+            Object.entries(cellSummary).sort().forEach(([name, count]) => {
+                summaryHTML += `<div class="p-2 border rounded-md cursor-pointer hover:bg-yellow-100" data-cell-name="${name}"><strong>${name}:</strong> ${count}개</div>`;
+            });
+            summaryHTML += '</div>';
+            summaryContainer.innerHTML = summaryHTML;
+            
+            summaryContainer.querySelectorAll('[data-cell-name]').forEach(el => {
+                el.onclick = () => {
+                    document.getElementById('search-input').value = el.dataset.cellName;
+                    document.getElementById('search-input').dispatchEvent(new Event('input'));
+                };
+            });
+        }
+        
+        function renderUserAdminPage() {
+            const tableBody = document.getElementById('user-list-table-body');
+            tableBody.innerHTML = '';
+            
+            state.allUsers.forEach(user => {
+                const isCurrentUser = user.id === state.loggedInUser.id;
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${user.email || 'N/A'}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${user.role}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                        <select class="role-select border rounded p-1" data-id="${user.id}" ${isCurrentUser ? 'disabled' : ''}>
+                            <option value="user" ${user.role === 'user' ? 'selected' : ''}>user</option>
+                            <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>admin</option>
+                        </select>
+                    </td>
+                `;
+                tableBody.appendChild(row);
+            });
+
+            tableBody.querySelectorAll('.role-select').forEach(select => {
+                select.addEventListener('change', async (e) => {
+                    const newRole = e.target.value;
+                    const id = e.target.dataset.id;
+                    const userEmail = state.allUsers.find(u=>u.id===id).email;
+                    if (confirm(`사용자 ${userEmail}의 권한을 ${newRole}(으)로 변경하시겠습니까?`)) {
+                        try {
+                            const { error } = await _supabase.from('profiles').update({ role: newRole }).eq('id', id);
+                            if (error) throw error;
+                            showCustomAlert('권한이 변경되었습니다.', 'success');
+                        } catch (error) {
+                            showCustomAlert(`권한 변경에 실패했습니다: ${error.message}`, 'error');
+                            e.target.value = state.allUsers.find(u=>u.id===id).role;
+                        }
+                    } else {
+                        e.target.value = state.allUsers.find(u=>u.id===id).role;
+                    }
+                });
+            });
+        }
+    });
+</script>
+</body>
+</html>
